@@ -459,6 +459,8 @@ def run_treatment_index(conn, schema, table, ogr_db_conn_string, wkid, facts_haz
     clear_response_cache(response_cache_info)
 
 if __name__ == "__main__":
+    from treatment_index.rasters import run_treatment_rasters
+
     load_dotenv()
 
     out_wkid = 4326
@@ -532,3 +534,7 @@ if __name__ == "__main__":
                         treatment_index_data_ids, additional_polygon_view_ids, treatment_index_points_view_id,
                         treatment_index_points_data_ids, additional_point_view_ids, include_state_data, s3_bucket, s3_obj,
                         response_cache_info=response_cache_info)
+    run_treatment_rasters(
+        ogr_db_string, target_schema, insert_table, s3_bucket,
+        prefix=os.getenv('TREATMENT_RASTERS_S3_PREFIX', 'treatment_rasters'),
+    )

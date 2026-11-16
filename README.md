@@ -48,6 +48,81 @@ the _Data Descriptor_ paper. Each run a .gdb file of the full treatment index is
 
 - [Full TWIG Treatment Index Copy](https://sweri-treament-index.s3.us-west-2.amazonaws.com/treatment_index.zip)
 
+## Annual treatment rasters
+
+After a successful scheduled treatment-index refresh, `main.py` runs the
+`treatment_rasters` step before intersections. The standalone
+`treatment_index/sweri_treatment_index.py` entry point also runs this export.
+Off-schedule runs skip both treatment-index and raster processing. A raster export
+failure fails the pipeline and is reported in processing status.
+
+The export uses the same default filters as the viewer: `status <> 'Planned'`,
+excluding records flagged `DUPLICATE_DROP` or `LARGE_AREA`, but retaining other error
+flags. It uses `treatment_date` to assign calendar years, not the record update date.
+Records without dates are counted in the manifest and logged as a warning.
+
+Each represented year has one multiband Cloud Optimized GeoTIFF:
+
+- EPSG:5070 (NAD83 / Conus Albers), 10-meter pixels, with fixed projected bounds
+  `(-2500000, 0, 2500000, 3500000)`. This is a rectangular CONUS coverage envelope,
+  not a land-boundary mask; polygons are clipped to it, and other regions are excluded.
+- One Byte band per TWIG Category, ordered alphabetically from the category lookup
+  plus categories present in the exported records. Every year has the same bands,
+  including empty bands. A final unclassified band preserves null/blank categories.
+  Band descriptions and the manifest identify categories; consult the manifest
+  rather than assuming band numbers remain unchanged when the lookup changes.
+- GDAL `ALL_TOUCHED` rasterization: `1` wherever any part of a polygon overlaps a
+  pixel, and `0` elsewhere. Zero is valid absence, not NoData. Different categories
+  can overlap across bands; repeated treatments within a category remain `1`.
+- DEFLATE compression, BigTIFF support, and nearest-neighbor overviews. Raster
+  acreage can exceed polygon acreage because partially touched pixels count in full.
+
+Outputs are uploaded to the existing `S3_BUCKET`. Set
+`TREATMENT_RASTERS_S3_PREFIX` to change the default `treatment_rasters` prefix.
+Each run writes files under `<prefix>/runs/<run-id>/twig_treatments_<year>.tif`,
+then publishes `<prefix>/manifest.json` only after all uploads succeed. The manifest
+contains the current year/file list, band mapping, grid, filter, and exclusion counts.
+Previous runs are retained; configure storage retention separately without expiring
+the files referenced by the current manifest. This step exports files; it does not
+publish an ArcGIS imagery service.
+
+The existing processing Docker image supplies GDAL 3.11, its PostgreSQL/COG
+drivers, and Python bindings. The coordinator stages a uniquely named, projected,
+spatially indexed PostGIS snapshot, then dispatches one Celery task per occupied
+1 km by 1 km tile per year (100 by 100 pixels). Empty tiles are not scheduled.
+Workers read the snapshot using their existing `DB_*` environment variables and
+return compressed binary pixels through the result backend; no shared filesystem
+or per-tile S3 uploads are required. Deploy the updated image to both the app and
+Celery workers so `treatment_index.raster_tasks` is registered. Both must have
+access to the same database/schema and broker/result backend.
+
+Tasks are submitted in bounded batches of 256, using the existing worker
+concurrency/prefetch configuration. The coordinator waits for every task in a batch
+before propagating worker failures, releases task results, and assembles tiles into
+one annual raster. Workers rasterize full polygons against each tile's extent
+rather than clipping at tile seams, preserving all-touched behavior. The manifest
+records the 1,000-meter chunk size as well as the 10-meter pixel size.
+
+Rasterization uses sparse tiled scratch files and processes one year at a time,
+but the national grid is large. Provide sufficient temporary disk space and
+runtime; `TMPDIR` can point at a larger scratch volume. Temporary files and the
+PostGIS snapshot are removed on success or handled failure. A forcibly terminated
+coordinator may leave a `treatment_raster_<uuid>` staging table; remove it only
+after confirming no workers from that run remain active.
+
+Run the raster tests inside the processing environment:
+
+```shell
+python -m pytest treatment_index/test_rasters.py
+```
+
+For the PostGIS integration case, set `TREATMENT_RASTER_TEST_PG` to a libpq
+connection string for an isolated test database with PostGIS installed. That test
+creates and drops its own unique schema, uses synthetic polygons, mocks S3, and
+runs Celery tasks eagerly by default. To exercise separate workers, also set
+`TREATMENT_RASTER_TEST_WORKER=1` and provide an isolated broker/result backend and
+workers using the same test database through their `DB_*` settings.
+
 ## error_flagging.py
 
 Finds and flags errors in treatment index records. Error codes are added to the 'error' field and separated by a
@@ -292,4 +367,3 @@ Please [contact us](aidan-franko@nau.edu) for more information.
 # Open Code & Reproducible Science
 
 SWERI Data Tools exist to facilitate open and reproducible science and reporting. This code is available for reuse or modification under the [GPL v3]([url](https://www.gnu.org/licenses/gpl-3.0.en.html)) license. 
-

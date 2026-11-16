@@ -9,6 +9,7 @@ from intersections.sweri_intersections import run_intersections
 from sweri_utils.sql import connect_to_pg_db
 from sweri_utils.sweri_logging import ProcessingStatusLogger
 from treatment_index.sweri_treatment_index import run_treatment_index
+from treatment_index.rasters import run_treatment_rasters
 from daily_progression import run_daily_progressions
 
 if __name__ == "__main__":
@@ -90,6 +91,7 @@ if __name__ == "__main__":
     status_logging = ProcessingStatusLogger('Core Data Processing', steps={
         'daily_progressions': 'Not Started',
         'treatment_index': 'Not Started',
+        'treatment_rasters': 'Not Started',
         'intersections': 'Not Started'
     })
 
@@ -126,9 +128,20 @@ if __name__ == "__main__":
                                 additional_point_view_ids,
                                 include_state_data, s3_bucket, s3_obj_name, response_cache_info=response_cache_info)
             status_logging.update_step('treatment_index', 'Completed')
+            status_logging.update_step('treatment_rasters', 'Running')
+            try:
+                run_treatment_rasters(
+                    ogr_db_string, db_schema, insert_table, s3_bucket,
+                    prefix=os.getenv('TREATMENT_RASTERS_S3_PREFIX', 'treatment_rasters'),
+                )
+            except Exception:
+                status_logging.update_step('treatment_rasters', 'Failed')
+                raise
+            status_logging.update_step('treatment_rasters', 'Completed')
         else:
             logging.info(f"Skipping treatment index processing, today is {day_of_week} and run day is {ti_run_day}")
             status_logging.update_step('treatment_index', 'Skipped')
+            status_logging.update_step('treatment_rasters', 'Skipped')
 
         status_logging.update_step('intersections', 'Running')
         # reconnect to db after treatment index processing to avoid any connection issues for intersection processing

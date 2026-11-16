@@ -30,7 +30,8 @@ app = Celery(
     result_backend_transport_options={
         "is_secure": True,
     } if os.environ.get('CELERY_BROKER_AWS_ACCESS_KEY_ID') and os.environ.get('CELERY_BROKER_AWS_SECRET_ACCESS_KEY') else {},
-    include=['intersections.tasks', 'sweri_utils.hosted', 'treatment_index.tasks']
+    include=['intersections.tasks', 'sweri_utils.hosted', 'treatment_index.tasks',
+             'treatment_index.raster_tasks']
 )
 # since we have tasks that have a large variability in run time
 # only prefetch 1 to ensure more balance in worker utilization
