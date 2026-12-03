@@ -987,6 +987,267 @@ class SqlTests(TestCase):
         mock_conn.transaction.assert_called_once()
         mock_cursor.execute.assert_called_once_with(sql_call)
 
+    def test_update_fallon_category_lookup_new_values(self):
+        # Arrange
+        schema = 'myschema'
+        self.cursor.rowcount = 3
+
+        expected_create = f'''
+            CREATE TABLE IF NOT EXISTS {schema}.fallon_category_lookup_new_values
+            (
+                activity character varying(255) pg_catalog."default",
+                method character varying(255) pg_catalog."default",
+                equipment character varying(255) pg_catalog."default",
+                type character varying(255) pg_catalog."default",
+                category character varying(255) pg_catalog."default",
+                identifier_database character varying(255) pg_catalog."default",
+                total_count bigint,
+                insert_date date
+            );
+        '''
+        expected_insert = f'''
+            INSERT INTO {schema}.fallon_category_lookup_new_values
+                (activity, method, equipment, type, category, identifier_database, total_count, insert_date)
+            SELECT activity, method, equipment, type, category, identifier_database,
+                   COUNT(*) AS total_count, CURRENT_DATE AS insert_date
+            FROM {schema}.treatment_index AS ti
+            WHERE fallon_category IS NULL
+              AND identifier_database IN ('FACTS Common Attributes', 'FACTS Hazardous Fuels', 'NFPORS', 'IFPRS')
+              AND NOT EXISTS (
+                  SELECT 1 FROM {schema}.fallon_category_lookup_new_values nv
+                  WHERE nv.activity IS NOT DISTINCT FROM ti.activity
+                    AND nv.method IS NOT DISTINCT FROM ti.method
+                    AND nv.equipment IS NOT DISTINCT FROM ti.equipment
+                    AND nv.type IS NOT DISTINCT FROM ti.type
+                    AND nv.category IS NOT DISTINCT FROM ti.category
+                    AND nv.identifier_database IS NOT DISTINCT FROM ti.identifier_database
+              )
+            GROUP BY activity, method, equipment, type, category, identifier_database
+            ORDER BY insert_date DESC, total_count DESC;
+        '''
+
+        # Act
+        result = sql.update_fallon_category_lookup_new_values(self.conn, schema)
+
+        # Assert
+        self.assertEqual(result, 3)
+        self.assertEqual(self.conn.transaction.call_count, 2)
+        self.assertEqual(self.cursor.execute.call_count, 2)
+        actual_create, actual_insert = [
+            call.args[0] for call in self.cursor.execute.call_args_list
+        ]
+        self.assertEqual(' '.join(actual_create.split()), ' '.join(expected_create.split()))
+        self.assertEqual(' '.join(actual_insert.split()), ' '.join(expected_insert.split()))
+
+    def test_update_twig_category_lookup_new_values(self):
+        # Arrange
+        schema = 'myschema'
+        self.cursor.rowcount = 3
+
+        expected_create = f'''
+            CREATE TABLE IF NOT EXISTS {schema}.twig_category_lookup_new_values
+            (
+                activity character varying(255) pg_catalog."default",
+                method character varying(255) pg_catalog."default",
+                equipment character varying(255) pg_catalog."default",
+                type character varying(255) pg_catalog."default",
+                category character varying(255) pg_catalog."default",
+                identifier_database character varying(255) pg_catalog."default",
+                twig_category character varying(255) pg_catalog."default",
+                total_count bigint,
+                insert_date date
+            );
+        '''
+        expected_insert = f'''
+            INSERT INTO {schema}.twig_category_lookup_new_values
+                (activity, method, equipment, type, category, identifier_database, twig_category, total_count, insert_date)
+            SELECT ti.activity, ti.method, ti.equipment, ti.type, ti.category,
+                   ti.identifier_database, ti.twig_category,
+                   COUNT(*) AS total_count, CURRENT_DATE as insert_date
+            FROM {schema}.treatment_index AS ti
+            WHERE (ti.twig_category = 'Other' OR ti.twig_category IS NULL)
+              AND NOT EXISTS (
+                  SELECT 1 FROM {schema}.twig_category_lookup_new_values AS nv
+                  WHERE nv.activity IS NOT DISTINCT FROM ti.activity
+                    AND nv.method IS NOT DISTINCT FROM ti.method
+                    AND nv.equipment IS NOT DISTINCT FROM ti.equipment
+                    AND nv.type IS NOT DISTINCT FROM ti.type
+                    AND nv.category IS NOT DISTINCT FROM ti.category
+                    AND nv.identifier_database IS NOT DISTINCT FROM ti.identifier_database
+                    AND nv.twig_category IS NOT DISTINCT FROM ti.twig_category
+              )
+            GROUP BY ti.activity, ti.method, ti.equipment, ti.type, ti.category,
+                     ti.identifier_database, ti.twig_category
+            ORDER BY insert_date DESC, total_count DESC;
+        '''
+
+        # Act
+        result = sql.update_twig_category_lookup_new_values(self.conn, schema)
+
+        # Assert
+        self.assertEqual(result, 3)
+        self.assertEqual(self.conn.transaction.call_count, 2)
+        self.assertEqual(self.cursor.execute.call_count, 2)
+        actual_create, actual_insert = [
+            call.args[0] for call in self.cursor.execute.call_args_list
+        ]
+        self.assertEqual(' '.join(actual_create.split()), ' '.join(expected_create.split()))
+        self.assertEqual(' '.join(actual_insert.split()), ' '.join(expected_insert.split()))
+
+    def test_update_fund_source_lookup_new_values(self):
+        # Arrange
+        schema = 'myschema'
+        counts = iter([0, 2, 5])
+        self.cursor.execute.side_effect = lambda query: setattr(
+            self.cursor, 'rowcount', next(counts)
+        )
+
+        expected_create = f'''
+            CREATE TABLE IF NOT EXISTS {schema}.fund_source_lookup_new_values
+            (
+                fund_code character varying(255) pg_catalog."default",
+                fund_source character varying(255) pg_catalog."default",
+                date_added date,
+                identifier_database text pg_catalog."default",
+                total_count bigint,
+                insert_date date
+            );
+        '''
+        expected_facts = f'''
+            INSERT INTO {schema}.fund_source_lookup_new_values
+                (identifier_database, fund_code, fund_source, total_count, insert_date)
+            SELECT ti.identifier_database, ti.fund_code, ti.fund_source,
+                   COUNT(*) AS total_count, CURRENT_DATE AS insert_date
+            FROM {schema}.treatment_index AS ti
+            WHERE (ti.identifier_database IN ('FACTS Common Attributes', 'FACTS Hazardous Fuels', 'NASF')
+                   AND ti.fund_source = 'Other')
+              AND NOT EXISTS (
+                  SELECT 1 FROM {schema}.fund_source_lookup_new_values AS nv
+                  WHERE nv.identifier_database IS NOT DISTINCT FROM ti.identifier_database
+                    AND nv.fund_code IS NOT DISTINCT FROM ti.fund_code
+                    AND nv.fund_source IS NOT DISTINCT FROM ti.fund_source
+              )
+            GROUP BY ti.fund_code, ti.identifier_database, ti.fund_source
+            ORDER BY insert_date DESC, total_count DESC;
+        '''
+        expected_ifprs = f'''
+            INSERT INTO {schema}.fund_source_lookup_new_values (identifier_database, fund_code, fund_source, total_count, insert_date)
+            SELECT 'IFPRS' AS identifier_database, i.fundingsourcecategory AS fund_code,
+                   ti.fund_source AS fund_source, COUNT(*) AS total_count,
+                   CURRENT_DATE as insert_date
+            FROM {schema}.ifprs AS i
+            JOIN {schema}.treatment_index AS ti ON i.id::TEXT = ti.unique_id
+            WHERE ti.fund_source = 'Other'
+              AND NOT EXISTS (
+                  SELECT 1 FROM {schema}.fund_source_lookup_new_values nv
+                  WHERE nv.identifier_database IS NOT DISTINCT FROM 'IFPRS'
+                    AND nv.fund_code IS NOT DISTINCT FROM i.fundingsourcecategory
+                    AND nv.fund_source IS NOT DISTINCT FROM ti.fund_source
+              )
+            GROUP BY i.fundingsourcecategory, ti.fund_source
+            ORDER BY insert_date DESC, total_count DESC;
+        '''
+
+        # Act
+        result = sql.update_fund_source_lookup_new_values(self.conn, schema)
+
+        # Assert
+        self.assertEqual(result, 7)
+        self.assertEqual(self.conn.transaction.call_count, 2)
+        self.assertEqual(self.cursor.execute.call_count, 3)
+        actual_create, actual_facts, actual_ifprs = [
+            call.args[0] for call in self.cursor.execute.call_args_list
+        ]
+        self.assertEqual(' '.join(actual_create.split()), ' '.join(expected_create.split()))
+        self.assertEqual(' '.join(actual_facts.split()), ' '.join(expected_facts.split()))
+        self.assertEqual(' '.join(actual_ifprs.split()), ' '.join(expected_ifprs.split()))
+
+    def test_update_common_attributes_lookup_new_values(self):
+        counts = iter([0] + list(range(1, 19)))
+        self.cursor.execute.side_effect = lambda query: setattr(self.cursor, 'rowcount', next(counts))
+
+        result = sql.update_common_attributes_lookup_new_values(self.conn, 'myschema')
+
+        self.assertEqual(result, sum(range(1, 19)))
+        self.assertEqual(self.conn.transaction.call_count, 10)
+        self.assertEqual(self.cursor.execute.call_count, 19)
+        queries = [' '.join(c.args[0].split()) for c in self.cursor.execute.call_args_list]
+        self.assertIn('CREATE TABLE IF NOT EXISTS myschema.common_attributes_lookup_new_values', queries[0])
+        for index, region in enumerate(('01', '02', '03', '04', '05', '06', '08', '09', '10')):
+            for offset, field in enumerate(('method', 'equipment')):
+                insert = queries[1 + 2 * index + offset]
+                self.assertIn('INSERT INTO myschema.common_attributes_lookup_new_values', insert)
+                self.assertIn(f'FROM myschema.common_attributes_{region} AS ca', insert)
+                self.assertIn(f'ca.{field} IS NOT NULL', insert)
+                self.assertIn(f"cal.filter = '{field}' AND cal.value = ca.{field}", insert)
+                self.assertIn(f"nv.filter = '{field}' AND nv.value = ca.{field}", insert)
+                self.assertIn('FROM myschema.common_attributes_lookup AS cal', insert)
+                self.assertIn('FROM myschema.common_attributes_lookup_new_values AS nv', insert)
+                self.assertIn('COUNT(*) AS total_count', insert)
+                self.assertIn(f'GROUP BY ca.{field}', insert)
+
+    def test_update_common_attributes_lookup_new_values(self):
+        # Arrange
+        schema = 'myschema'
+        regions = ('01', '02', '03', '04', '05', '06', '08', '09', '10')
+        counts = iter([0] + list(range(1, 19)))
+        self.cursor.execute.side_effect = lambda query: setattr(
+            self.cursor, 'rowcount', next(counts)
+        )
+
+        expected_create = f'''
+            CREATE TABLE IF NOT EXISTS {schema}.common_attributes_lookup_new_values
+            (
+                objectid integer,
+                value character varying(8000) pg_catalog."default",
+                include character varying(8000) pg_catalog."default",
+                activity character varying(255) pg_catalog."default",
+                filter character varying(255) pg_catalog."default",
+                date_added date,
+                total_count bigint,
+                insert_date date
+            );
+        '''
+
+        # Act
+        result = sql.update_common_attributes_lookup_new_values(self.conn, schema)
+
+        # Assert
+        self.assertEqual(result, sum(range(1, 19)))
+        self.assertEqual(self.conn.transaction.call_count, 10)
+        self.assertEqual(self.cursor.execute.call_count, 19)
+
+        queries = [call.args[0] for call in self.cursor.execute.call_args_list]
+        self.assertEqual(' '.join(queries[0].split()), ' '.join(expected_create.split()))
+
+        for index, region in enumerate(regions):
+            for offset, field in enumerate(('method', 'equipment')):
+                with self.subTest(region=region, field=field):
+                    expected_insert = f'''
+                        INSERT INTO {schema}.common_attributes_lookup_new_values
+                            (value, filter, total_count, insert_date)
+                        SELECT ca.{field} AS value, '{field}' AS filter,
+                               COUNT(*) AS total_count, CURRENT_DATE AS insert_date
+                        FROM {schema}.common_attributes_{region} AS ca
+                        WHERE ca.{field} IS NOT NULL
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM {schema}.common_attributes_lookup AS cal
+                              WHERE cal.filter = '{field}' AND cal.value = ca.{field}
+                          )
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM {schema}.common_attributes_lookup_new_values AS nv
+                              WHERE nv.filter = '{field}' AND nv.value = ca.{field}
+                          )
+                        GROUP BY ca.{field}
+                        ORDER BY insert_date DESC, total_count DESC;
+                    '''
+                    actual_insert = queries[1 + 2 * index + offset]
+                    self.assertEqual(
+                        ' '.join(actual_insert.split()),
+                        ' '.join(expected_insert.split())
+                    )
 
 class S3Tests(TestCase):
     def test_import_s3_csv_to_postgres_table(self):
