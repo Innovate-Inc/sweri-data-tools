@@ -281,7 +281,7 @@ Download a replica:
 
 Create a replica using [treatment_index.py](#treatment_indexpy):
 
-- [Lookup Tables and Treatment Index Schema](https://sweri-treament-index.s3.us-west-2.amazonaws.com/database_scaffolding.zip)
+- [Lookup Tables and Treatment Index Schema](https://sweri-treatment-index.s3.us-west-2.amazonaws.com/database_scaffolding.zip)
 
 The Lookup Tables and Treatment Index Schema download contains all tables and feature classes needed to run
 treatment_index.py
