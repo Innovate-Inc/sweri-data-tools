@@ -100,12 +100,12 @@ jobs:
             -e POSTGRES_DB="$DB_NAME" -e POSTGRES_USER="$DB_USER" -e POSTGRES_PASSWORD="$DB_PASSWORD" \
             730335541069.dkr.ecr.us-west-2.amazonaws.com/postgis-arm:latest
           ready=false
-          for attempt in {1..60}; do
+          for attempt in {1..30}; do
             if docker exec "$container" pg_isready -U "$DB_USER" -d "$DB_NAME"; then
               ready=true
               break
             fi
-            sleep 2
+            sleep 10
           done
           if [ "$ready" != true ]; then
             docker logs "$container"
