@@ -49,11 +49,11 @@ def create_duplicate_table(conn, schema, table_name):
             SELECT * 
             FROM {schema}.{table_name}
             WHERE shape IS NOT NULL
-              AND (treatment_date, activity, shape::text) IN (
-                  SELECT treatment_date, activity, shape::text
+              AND (treatment_date, activity, ST_AsEWKB(ST_Normalize(shape))) IN (
+                  SELECT treatment_date, activity, ST_AsEWKB(ST_Normalize(shape))
                   FROM {schema}.{table_name}
                   WHERE shape IS NOT NULL
-                  GROUP BY treatment_date, activity, shape::text
+                  GROUP BY treatment_date, activity, ST_AsEWKB(ST_Normalize(shape))
                   HAVING COUNT(*) > 1);
 
         ''')
@@ -83,7 +83,7 @@ def flag_duplicate_table(conn, schema, table_name):
             WITH ranking_treatment_duplicates AS (
                 SELECT *,
                     ROW_NUMBER() OVER (
-                        PARTITION BY treatment_date, activity, shape::text
+                        PARTITION BY treatment_date, activity, ST_AsEWKB(ST_Normalize(shape))
                         ORDER BY 
                             num_nonnulls( --top entry has most non-null fields
                                 name, state, acres, date_current, activity_code,
