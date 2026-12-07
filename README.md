@@ -8,7 +8,7 @@ a project of [ReSHAPE](https://reshapewildfire.org/home).
 ```
 .
 ├── .github/workflows          # Utility for unit testing pull requests
-├── analysis                   # Visualization of FACTS Activity attributes and stats notebooks
+├── analysis                   # Visualization of FACTS Activity attributes and 5 year reporting statistics methods
 ├── docker                     # Docker compose setup
 ├── gp_tool                    # Geoprocessing utilities
 ├── load_testing               # Configure load testing with Locust
@@ -51,7 +51,7 @@ the _Data Descriptor_ paper.
 
 Each run a .gdb file of the full treatment index is created and uploaded to s3. 
 
-- [Full TWIG Treatment Index Copy](https://sweri-treament-index.s3.us-west-2.amazonaws.com/treatment_index.zip)
+- [Full TWIG Treatment Index Copy](https://sweri-treatment-index.s3.us-west-2.amazonaws.com/treatment_index.zip)
 
 ## error_flagging.py
 
@@ -70,6 +70,8 @@ Current error codes are:
 - MODIFIED_SHAPE : The polygon had more than 10,000 vertices and was simplified to meet Esri geometry rules and load into the Viewer; only vertices within 0.000009° (1 m or less) of the new outline were removed
 - BUFFERED_POINT : A state or NGO record that began as a point, buffered by NFT to match its reported acres
 - BUFFERED_LINE : A state or NGO record that began as a line, buffered by NFT
+
+More error details available here : [TWIG Data Resources](https://reshapewildfire.org/resources/twig-data-resources/)
 
 ## intersections
 
@@ -144,7 +146,8 @@ Contains python modules with helper utilities used by scripts throughout the swe
 
 ## analysis
 
-This directory contains the R scripts that Common Attributes filtering logic is based on and notebooks used to pull statistics.
+This directory contains the R scripts that Common Attributes filtering logic is based on as well as
+notebooks used summarize treatments to generate 5 year reporting statistics.
 ## docker
 The docker directory contains files for running intersections in a docker container. The [Dockerfile](docker/Dockerfile) is used to create a Docker image for running the intersections script in a
 containerized environment.
