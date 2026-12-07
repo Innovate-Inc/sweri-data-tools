@@ -61,6 +61,12 @@ jobs:
     if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'closed') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04-arm
     name: unit test python lib
+    env:
+      DB_HOST: postgis
+      DB_PORT: 5432
+      DB_NAME: test_admin
+      DB_USER: test_user
+      DB_PASSWORD: test_password
     steps:
       - name: Download built image artifact
         uses: actions/download-artifact@v4
@@ -71,10 +77,45 @@ jobs:
       - name: Load built image
         run: docker load --input ${{ runner.temp }}/app.tar
 
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ECR_IAM_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
       - name: Run backend unit tests
         run: |
-          docker run --rm sweri-data-tools:test \
-            sh -c "pip install -r requirements.testing.txt && pytest --cov=sweri_utils ./sweri_utils/tests.py && coverage report --format=markdown" >> "$GITHUB_STEP_SUMMARY"
+          network="sweri-test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          container="sweri-postgis-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker network create "$network"
+          cleanup() {
+            docker rm -f "$container" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null
+          }
+          trap cleanup EXIT
+          docker run -d --name "$container" --network "$network" --network-alias postgis \
+            -e POSTGRES_DB="$DB_NAME" -e POSTGRES_USER="$DB_USER" -e POSTGRES_PASSWORD="$DB_PASSWORD" \
+            730335541069.dkr.ecr.us-west-2.amazonaws.com/postgis-arm:latest
+          ready=false
+          for attempt in {1..60}; do
+            if docker exec "$container" pg_isready -U "$DB_USER" -d "$DB_NAME"; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            docker logs "$container"
+            echo "PostGIS did not become ready" >&2
+            exit 1
+          fi
+          docker run --rm --network "$network" \
+            -e DB_HOST -e DB_PORT -e DB_NAME -e DB_USER -e DB_PASSWORD \
+            sweri-data-tools:test \
+            sh -c "pip install -r requirements.testing.txt && pytest --cov=sweri_utils ./sweri_utils/tests && coverage report --format=markdown" >> "$GITHUB_STEP_SUMMARY"
 
   push_image:
     needs: [build_image, unit_test]
