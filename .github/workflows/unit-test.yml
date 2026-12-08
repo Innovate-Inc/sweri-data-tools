@@ -120,7 +120,7 @@ jobs:
           docker run --rm --network "$network" \
             -e DB_HOST -e DB_PORT -e DB_NAME -e DB_USER -e DB_PASSWORD \
             sweri-data-tools:test \
-            sh -c "pip install -r requirements.testing.txt && pytest --cov=sweri_utils ./sweri_utils/tests && coverage report --format=markdown" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+            sh -c "python -m pip install -r requirements.testing.txt && python -m pytest --cov=sweri_utils ./sweri_utils/tests && python -m coverage report --format=markdown" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
   push_image:
     needs: [build_image, unit_test]
