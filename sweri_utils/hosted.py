@@ -246,9 +246,8 @@ def multipart_upload(url, data, token):
     return item_id
 
 
-@app.task()
-def upload_chunk_to_feature_layer(feature_layer_url, schema, table, object_ids, has_shape, drop_cols):
-
+@app.task(bind=True)
+def upload_chunk_to_feature_layer(self, feature_layer_url, schema, table, object_ids, has_shape, drop_cols):
     global global_engine
     if global_engine is None:
         global_engine = get_sql_alchemy_engine_from_envs()
@@ -287,8 +286,9 @@ def upload_chunk_to_feature_layer(feature_layer_url, schema, table, object_ids, 
         logging.info(f"{len(response.request.body):,}")
 
         if 'error' in response_data:
-            logging.error(f'error uploading chunk to feature layer: {response_data["error"]}, {schema}.{table}, ids: {object_ids}')
-            return
+            logging.error(
+                f'error uploading chunk to feature layer: {response_data["error"]}, {schema}.{table}, ids: {object_ids}')
+            raise Exception()
 
         for index, feature in enumerate(response_data['addResults']):
             if not feature.get("success", False):
@@ -296,4 +296,20 @@ def upload_chunk_to_feature_layer(feature_layer_url, schema, table, object_ids, 
 
 
     except Exception as e:
-        logging.error(f'error uploading chunk to feature layer: {e}, {schema}.{table}, ids: {object_ids}')
+        chunk_size = math.ceil(len(object_ids) / 2)
+        if len(object_ids) < 2:
+            logging.error(f'error uploading chunk to feature layer: {e}, {schema}.{table}, ids: {object_ids}')
+        else:
+            # try to split the chunk into smaller chunks and retry by replacing this task with a group of smaller tasks
+            logging.info(f"Retrying upload with smaller chunks of size {chunk_size}")
+            return self.replace(group(
+                upload_chunk_to_feature_layer.s(
+                    feature_layer_url,
+                    schema,
+                    table,
+                    object_ids[index:index + chunk_size],
+                    has_shape,
+                    drop_cols
+                )
+                for index in range(0, len(object_ids), chunk_size)
+            ))
