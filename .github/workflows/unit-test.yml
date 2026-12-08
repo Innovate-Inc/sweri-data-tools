@@ -88,6 +88,7 @@ jobs:
 
       - name: Run backend unit tests
         run: |
+          set -o pipefail
           network="sweri-test-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           container="sweri-postgis-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           docker network create "$network"
@@ -101,7 +102,11 @@ jobs:
             730335541069.dkr.ecr.us-west-2.amazonaws.com/postgis-arm:latest
           ready=false
           for attempt in {1..30}; do
-            if docker exec "$container" pg_isready -U "$DB_USER" -d "$DB_NAME"; then
+            if [ "$(docker inspect -f '{{.State.Running}}' "$container")" != "true" ]; then
+              echo "PostGIS container exited during startup" >&2
+              break
+            fi
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME"; then
               ready=true
               break
             fi
@@ -115,7 +120,7 @@ jobs:
           docker run --rm --network "$network" \
             -e DB_HOST -e DB_PORT -e DB_NAME -e DB_USER -e DB_PASSWORD \
             sweri-data-tools:test \
-            sh -c "pip install -r requirements.testing.txt && pytest --cov=sweri_utils ./sweri_utils/tests && coverage report --format=markdown" >> "$GITHUB_STEP_SUMMARY"
+            sh -c "pip install -r requirements.testing.txt && pytest --cov=sweri_utils ./sweri_utils/tests && coverage report --format=markdown" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
   push_image:
     needs: [build_image, unit_test]
