@@ -59,6 +59,14 @@ def temporary_database(settings, schema_file=SCHEMA_FILE):
             with psycopg.connect(**test_settings, autocommit=True) as connection:
                 connection.execute("CREATE EXTENSION postgis")
                 connection.execute(schema_file.read_text(encoding="utf-8"))
-                yield TestDatabase(test_settings, connection)
+                previous_database = os.environ.get("DB_NAME")
+                os.environ["DB_NAME"] = database_name
+                try:
+                    yield TestDatabase(test_settings, connection)
+                finally:
+                    if previous_database is None:
+                        os.environ.pop("DB_NAME", None)
+                    else:
+                        os.environ["DB_NAME"] = previous_database
         finally:
             admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(database_name)))
