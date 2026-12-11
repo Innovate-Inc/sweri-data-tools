@@ -9,6 +9,7 @@ CREATE TABLE query_test.treatments
     shape      geometry(Polygon, 4326),
     total_cost numeric,
     acres      numeric,
-    error      text
+    error      text,
+    treatment_date timestamp without time zone
 );
 

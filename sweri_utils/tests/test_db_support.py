@@ -97,8 +97,61 @@ class DatabaseSupportTests(TestCase):
                 self.assertEqual(connect.call_args_list[0].kwargs, {**settings, "autocommit": True})
                 self.assertTrue(connect.call_args_list[1].kwargs["dbname"].startswith("sweri_test_"))
 
+    def test_temporary_database_overrides_and_restores_environment(self):
+        for original_name in (None, "admin", ""):
+            for failure in (None, "setup", "body"):
+                with self.subTest(original_name=original_name, failure=failure):
+                    environment = {} if original_name is None else {"DB_NAME": original_name}
+                    admin, connection = MagicMock(), MagicMock()
+                    admin.__enter__.return_value = admin
+                    connection.__enter__.return_value = connection
+                    if failure == "setup":
+                        connection.execute.side_effect = RuntimeError("setup failed")
+
+                    with (
+                        patch.dict(os.environ, environment, clear=True),
+                        patch.object(db_support.psycopg, "connect", side_effect=[admin, connection]),
+                    ):
+                        def use_database():
+                            with db_support.temporary_database({"dbname": "admin"}) as database:
+                                self.assertEqual(os.environ["DB_NAME"], database.settings["dbname"])
+                                if failure == "body":
+                                    raise RuntimeError("body failed")
+
+                        if failure:
+                            with self.assertRaisesRegex(RuntimeError, f"{failure} failed"):
+                                use_database()
+                        else:
+                            use_database()
+
+                        self.assertEqual(os.environ.get("DB_NAME"), original_name)
+                        self.assertEqual("DB_NAME" in os.environ, original_name is not None)
+
+    def test_nested_temporary_databases_restore_outer_environment(self):
+        connections = [MagicMock() for _ in range(4)]
+        for connection in connections:
+            connection.__enter__.return_value = connection
+        with (
+            patch.dict(os.environ, {"DB_NAME": "admin"}, clear=True),
+            patch.object(db_support.psycopg, "connect", side_effect=connections),
+        ):
+            with db_support.temporary_database({"dbname": "admin"}) as outer:
+                self.assertEqual(os.environ["DB_NAME"], outer.settings["dbname"])
+                with db_support.temporary_database(outer.settings) as inner:
+                    self.assertEqual(os.environ["DB_NAME"], inner.settings["dbname"])
+                    self.assertNotEqual(inner.settings["dbname"], outer.settings["dbname"])
+                self.assertEqual(os.environ["DB_NAME"], outer.settings["dbname"])
+            self.assertEqual(os.environ["DB_NAME"], "admin")
+
 
 class DatabaseLifecycleTests(db_support.DbTestCase):
+    def test_environment_connection_uses_temporary_database(self):
+        with db_support.psycopg.connect(**db_support.connection_settings()) as connection:
+            self.assertEqual(
+                connection.execute("SELECT current_database()").fetchone(),
+                (self.test_database.settings["dbname"],),
+            )
+
     def test_temporary_database_is_removed_after_setup_failure(self):
         database_id = uuid4()
         name = f"sweri_test_{database_id.hex}"
