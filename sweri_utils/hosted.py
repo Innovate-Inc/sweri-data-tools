@@ -313,3 +313,7 @@ def upload_chunk_to_feature_layer(self, feature_layer_url, schema, table, object
                 )
                 for index in range(0, len(object_ids), chunk_size)
             ))
+    finally:
+        if global_engine is not None:
+            global_engine.dispose()
+            global_engine = None

@@ -88,6 +88,10 @@ Each test subclassing `DbTestCase` creates an empty, uniquely named
 `sweri_utils.tests.db_support`. Tests can use `self.conn` for the autocommit
 connection, `self.settings` for the maintenance database settings, and
 `self.test_database.connect()` for additional test database connections.
+During each test, `DB_NAME` points to the temporary database so connections
+created from the environment use it as well; its previous value is restored
+when the test database context exits. Environment variables are process-wide,
+so database test contexts must not run concurrently in threads.
 Override `schema_file` to use another SQL fixture. If overriding `setUp`, call
 `super().setUp()` before loading synthetic data. Database cleanup is registered
 with the test case and runs even when subclass setup or a test fails.
