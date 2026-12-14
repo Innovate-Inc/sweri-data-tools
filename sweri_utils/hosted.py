@@ -246,8 +246,7 @@ def multipart_upload(url, data, token):
     return item_id
 
 
-@app.task(bind=True)
-def upload_chunk_to_feature_layer(self, feature_layer_url, schema, table, object_ids, has_shape, drop_cols):
+def _upload_chunk_with_retry(task, synchronous, feature_layer_url, schema, table, object_ids, has_shape, drop_cols):
     global global_engine
     if global_engine is None:
         global_engine = get_sql_alchemy_engine_from_envs()
@@ -272,7 +271,7 @@ def upload_chunk_to_feature_layer(self, feature_layer_url, schema, table, object
             data={
                 "editsUploadId": upload_id,
                 "editsUploadFormat": "json",
-                "rollbackOnFailure": False,
+                "rollbackOnFailure": True, #this is default but explicitly setting it for clarity b/c of retry setup
                 "f": "json",
                 "token": token
             },
@@ -300,20 +299,32 @@ def upload_chunk_to_feature_layer(self, feature_layer_url, schema, table, object
         if len(object_ids) < 2:
             logging.error(f'error uploading chunk to feature layer: {e}, {schema}.{table}, ids: {object_ids}')
         else:
-            # try to split the chunk into smaller chunks and retry by replacing this task with a group of smaller tasks
             logging.info(f"Retrying upload with smaller chunks of size {chunk_size}")
-            return self.replace(group(
+            chunks = [object_ids[index:index + chunk_size] for index in range(0, len(object_ids), chunk_size)]
+            if synchronous:
+                for chunk in chunks:
+                    _upload_chunk_with_retry(task, True, feature_layer_url, schema, table, chunk, has_shape, drop_cols)
+                return
+
+            return task.replace(group(
                 upload_chunk_to_feature_layer.s(
                     feature_layer_url,
                     schema,
                     table,
-                    object_ids[index:index + chunk_size],
+                    chunk,
                     has_shape,
                     drop_cols
                 )
-                for index in range(0, len(object_ids), chunk_size)
+                for chunk in chunks
             ))
     finally:
         if global_engine is not None:
             global_engine.dispose()
             global_engine = None
+
+
+@app.task(bind=True)
+def upload_chunk_to_feature_layer(self, feature_layer_url, schema, table, object_ids, has_shape, drop_cols):
+    return _upload_chunk_with_retry(
+        self, self.request.called_directly, feature_layer_url, schema, table, object_ids, has_shape, drop_cols
+    )
