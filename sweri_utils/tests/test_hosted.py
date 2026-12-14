@@ -1,5 +1,6 @@
 import json
 from arcgis.geometry import _types as geometry_types
+from celery.backends.cache import CacheBackend
 from unittest import TestCase
 from unittest.mock import patch
 from unittest.mock import MagicMock
@@ -186,6 +187,8 @@ class HostedTests(TestCase):
         engine = MagicMock()
         hosted.global_engine = engine
         attempted_chunks = []
+        app = hosted.upload_chunk_to_feature_layer.app
+        backend = CacheBackend(app=app, backend='memory')
 
         def build_query(schema, table, object_ids):
             attempted_chunks.append(object_ids)
@@ -194,6 +197,9 @@ class HostedTests(TestCase):
             return 'SELECT test'
 
         with (
+            patch.object(app, '_backend_cache', None),
+            patch.object(app._local, 'backend', backend, create=True),
+            patch.object(app, '_get_backend', side_effect=AssertionError('Unexpected external result backend')),
             patch.object(hosted, 'get_sql_alchemy_engine_from_envs', return_value=engine),
             patch.object(hosted, 'get_token', return_value='test-token'),
             patch.object(hosted, 'build_postgis_chunk_query', side_effect=build_query),
