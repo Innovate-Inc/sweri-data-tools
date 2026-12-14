@@ -1,4 +1,5 @@
 import json
+from arcgis.geometry import _types as geometry_types
 from unittest import TestCase
 from unittest.mock import patch
 from unittest.mock import MagicMock
@@ -270,6 +271,9 @@ class DbBackedHostedTests(DbTestCase):
         self.addCleanup(engine.dispose)
         with (
             patch.object(hosted, 'global_engine', engine),
+            # fake-arcpy is importable but does not implement ArcGIS geometry methods.
+            patch.object(geometry_types, 'HAS_ARCPY', False),
+            patch.object(hosted, 'gdf_to_features', wraps=hosted.gdf_to_features) as convert,
             patch.object(hosted, 'multipart_upload', return_value='upload-id') as upload,
             patch.object(hosted.requests, 'post') as post,
         ):
@@ -286,6 +290,8 @@ class DbBackedHostedTests(DbTestCase):
                 ['gdb_geomattr_data']
             )
 
+        convert.assert_called_once()
+        self.assertTrue(convert.call_args.args[1])
         upload.assert_called_once()
         upload_url, payload, token = upload.call_args.args
         self.assertEqual(upload_url, url)
