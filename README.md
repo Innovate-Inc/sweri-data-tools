@@ -333,6 +333,9 @@ TREATMENT_INDEX_POINTS_DATA_ID_2
 TREATMENT_INDEX_POINTS_VIEW_ID
 DAILY_PROG_RUN_SYNC_HOSTED_UPLOAD # boolean for whether to upload daily progression output using celery group or synchronously
 ```
+Failed hosted-upload chunks are split into smaller chunks in both modes.
+Synchronous uploads retry inline; Celery uploads replace the failed task with a
+group of smaller tasks. A failed single-feature upload is logged and not retried.
 # TWIG Treatment Index Database Replica
 
 Download a replica:

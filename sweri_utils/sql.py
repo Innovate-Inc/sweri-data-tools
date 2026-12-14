@@ -726,12 +726,12 @@ def update_fallon_category_lookup_new_values(conn, schema):
 
                 CREATE TABLE IF NOT EXISTS {schema}.fallon_category_lookup_new_values
                 (
-                    activity character varying(255) pg_catalog."default",
-                    method character varying(255) pg_catalog."default",
-                    equipment character varying(255) pg_catalog."default",
-                    type character varying(255) pg_catalog."default",
-                    category character varying(255) pg_catalog."default",
-                    identifier_database character varying(255) pg_catalog."default",
+                    activity character varying(255),
+                    method character varying(255),
+                    equipment character varying(255),
+                    type character varying(255),
+                    category character varying(255),
+                    identifier_database character varying(255),
                     total_count bigint,
                     insert_date date
                 );
@@ -804,13 +804,13 @@ def update_twig_category_lookup_new_values(conn, schema):
 
                 CREATE TABLE IF NOT EXISTS {schema}.twig_category_lookup_new_values
                 (
-                    activity character varying(255) pg_catalog."default",
-                    method character varying(255) pg_catalog."default",
-                    equipment character varying(255) pg_catalog."default",
-                    type character varying(255) pg_catalog."default",
-                    category character varying(255) pg_catalog."default",
-                    identifier_database character varying(255) pg_catalog."default",
-                    twig_category character varying(255) pg_catalog."default",
+                    activity character varying(255),
+                    method character varying(255),
+                    equipment character varying(255),
+                    type character varying(255),
+                    category character varying(255),
+                    identifier_database character varying(255),
+                    twig_category character varying(255),
                     total_count bigint,
                     insert_date date
                 );
@@ -884,10 +884,10 @@ def update_fund_source_lookup_new_values(conn, schema):
 
                 CREATE TABLE IF NOT EXISTS {schema}.fund_source_lookup_new_values
                 (
-                    fund_code character varying(255) pg_catalog."default",
-                    fund_source character varying(255) pg_catalog."default",
+                    fund_code character varying(255),
+                    fund_source character varying(255),
                     date_added date,
-                    identifier_database text pg_catalog."default",
+                    identifier_database text,
                     total_count bigint,
                     insert_date date
                 );
@@ -1002,10 +1002,10 @@ def update_common_attributes_lookup_new_values(conn, schema):
                 CREATE TABLE IF NOT EXISTS {schema}.common_attributes_lookup_new_values
                 (
                     objectid integer,
-                    value character varying(8000) pg_catalog."default",
-                    include character varying(8000) pg_catalog."default",
-                    activity character varying(255) pg_catalog."default",
-                    filter character varying(255) pg_catalog."default",
+                    value character varying(8000),
+                    include character varying(8000),
+                    activity character varying(255),
+                    filter character varying(255),
                     date_added date,
                     total_count bigint,
                     insert_date date
