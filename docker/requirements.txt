@@ -12,3 +12,4 @@ pytest
 pytest-cov
 flower
 slack-sdk==3.44.1
+six==1.17.0
