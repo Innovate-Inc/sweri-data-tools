@@ -1,4 +1,7 @@
+import datetime
 import json
+import geopandas as gpd
+import pandas as pd
 from arcgis.geometry import _types as geometry_types
 from celery.backends.cache import CacheBackend
 from unittest import TestCase
@@ -11,6 +14,50 @@ from sweri_utils.tests.db_support import DbTestCase
 class HostedTests(TestCase):
     def setUp(self):
         hosted.global_engine = None
+
+    def test_gdf_to_features_normalizes_only_datetime_columns(self):
+        for has_shape in (False, True):
+            with self.subTest(has_shape=has_shape):
+                df = pd.DataFrame({
+                    'nanoseconds': pd.Series(['2024-01-02 03:04:05.123456789', None],
+                                             dtype='datetime64[ns]'),
+                    'seconds': pd.Series(['2024-01-02', None], dtype='datetime64[s]'),
+                    'aware': pd.Series(['2024-01-02', None], dtype='datetime64[ns, UTC]'),
+                    'objects': pd.Series([datetime.datetime(2555, 1, 9), None], dtype=object),
+                    'aware_objects': pd.Series([
+                        datetime.datetime(2555, 1, 9, tzinfo=datetime.timezone.utc), None
+                    ], dtype=object),
+                    'dates': pd.Series([datetime.date(2024, 1, 2), None], dtype=object),
+                    'empty_objects': pd.Series([None, None], dtype=object),
+                    'strings': pd.Series(['2024-01-02', None], dtype=object),
+                    'mixed': pd.Series([datetime.date(2024, 1, 2), 'not a date'], dtype=object),
+                })
+                if has_shape:
+                    df = gpd.GeoDataFrame(df, geometry=gpd.points_from_xy([0, 1], [0, 1]))
+
+                with (
+                    patch.object(geometry_types, 'HAS_ARCPY', False),
+                    patch.object(hosted.GeoAccessor, 'to_featureset', autospec=True) as to_featureset,
+                ):
+                    features = hosted.gdf_to_features(df, has_shape)
+
+                self.assertIs(features, to_featureset.return_value.features)
+                result = to_featureset.call_args.args[0]._data
+                for col in ('nanoseconds', 'seconds', 'objects', 'dates'):
+                    self.assertEqual(str(result[col].dtype), 'datetime64[us]')
+                self.assertEqual(str(result['aware'].dtype), 'datetime64[us, UTC]')
+                self.assertEqual(str(result['aware_objects'].dtype), 'datetime64[us, UTC]')
+                self.assertEqual(result['nanoseconds'].iloc[0], pd.Timestamp('2024-01-02 03:04:05.123456'))
+                self.assertEqual(result['objects'].iloc[0].year, 2555)
+                for col in ('empty_objects', 'strings', 'mixed'):
+                    self.assertEqual(result[col].dtype, object)
+                self.assertEqual(result['mixed'].iloc[1], 'not a date')
+
+    def test_gdf_to_features_preserves_empty_object_columns(self):
+        df = pd.DataFrame({'empty_objects': pd.Series(dtype=object)})
+        with patch.object(hosted.GeoAccessor, 'to_featureset', autospec=True):
+            hosted.gdf_to_features(df, has_shape=False)
+        self.assertEqual(df['empty_objects'].dtype, object)
 
     @patch.object(hosted.requests, 'post')
     @patch.object(hosted, 'multipart_upload')
