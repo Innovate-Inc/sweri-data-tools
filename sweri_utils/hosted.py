@@ -1,3 +1,5 @@
+import datetime
+
 import geopandas
 import json
 import math
@@ -41,8 +43,25 @@ def get_view_data_source_id(view):
 
 
 def gdf_to_features(df, has_shape=True):
-    # Convert DataFrame or GeoDataFrame to SEDF to featureset
+    # Use microsecond precision to avoid serialization issues.
+    for col in df.select_dtypes(include=["datetime", "datetimetz"]).columns:
+        df[col] = df[col].dt.as_unit("us")
+
     sdf = GeoAccessor.from_geodataframe(df) if has_shape else df
+    for col in sdf.select_dtypes(include=["object"]).columns:
+        non_null = sdf[col].dropna()
+        if not non_null.empty and non_null.map(lambda x: isinstance(x, datetime.date)).all():
+            first = non_null.iloc[0]
+            if (isinstance(first, datetime.datetime) and first.utcoffset() is not None
+                    and non_null.map(lambda x: isinstance(x, datetime.datetime)
+                                     and x.utcoffset() is not None
+                                     and x.tzinfo == first.tzinfo).all()):
+                dtype = pd.DatetimeTZDtype(unit="us", tz=first.tzinfo)
+            else:
+                dtype = "datetime64[us]"
+            sdf[col] = sdf[col].astype(dtype)
+
+    # Convert DataFrame or GeoDataFrame to SEDF to featureset
     features_to_add = sdf.spatial.to_featureset().features
 
     return features_to_add
