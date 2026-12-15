@@ -58,41 +58,43 @@ class DownloadTests(TestCase):
                                                 })
         self.assertEqual(r, ["peach", "orange"])
 
+    @patch.object(download, 'sleep')
     @patch('requests.post')
-    def test_get_ids_fails_no_ids(self, mock_post):
+    def test_get_ids_fails_no_ids(self, mock_post, mock_sleep):
         mockresponse = Mock()
         mockresponse.json = lambda: {}
         mockresponse.status_code = 200
         mock_post.return_value = mockresponse
 
-        try:
+        with self.assertRaisesRegex(Exception, 'Retries exceeded'):
             conversion.get_ids('http://test.url', '46=2', {'some': 'shape'}, 'extent')
-        except Exception:
-            mock_post.assert_called_with('http://test.url/query',
-                                         data={'where': '46=2', 'returnIdsOnly': 'true', 'f': 'json',
-                                               'geometry': {'some': 'shape'},
-                                               'geometryType': 'esriGeometryEnvelope',
-                                               'spatialRel': 'esriSpatialRelIntersects'
-                                               })
-            self.assertTrue(True)
+        mock_post.assert_called_with('http://test.url/query',
+                                     data={'where': '46=2', 'returnIdsOnly': 'true', 'f': 'json',
+                                           'geometry': {'some': 'shape'},
+                                           'geometryType': 'esriGeometryEnvelope',
+                                           'spatialRel': 'esriSpatialRelIntersects'
+                                           })
+        self.assertEqual(mock_post.call_count, 2)
+        mock_sleep.assert_called_once_with(40)
 
+    @patch.object(download, 'sleep')
     @patch('requests.post')
-    def test_get_ids_fails_bad_response(self, mock_post):
+    def test_get_ids_fails_bad_response(self, mock_post, mock_sleep):
         mockresponse = Mock()
         mockresponse.json = lambda: {"objectIds": ["a", "b"]}
         mockresponse.status_code = 400
         mock_post.return_value = mockresponse
 
-        try:
+        with self.assertRaisesRegex(Exception, 'Retries exceeded'):
             conversion.get_ids('http://test.url', '46=2', {'some': 'shape'}, 'extent')
-        except Exception:
-            mock_post.assert_called_with('http://test.url/query',
-                                         data={'where': '46=2', 'returnIdsOnly': 'true', 'f': 'json',
-                                               'geometry': {'some': 'shape'},
-                                               'geometryType': 'esriGeometryEnvelope',
-                                               'spatialRel': 'esriSpatialRelIntersects'
-                                               })
-            self.assertTrue(True)
+        mock_post.assert_called_with('http://test.url/query',
+                                     data={'where': '46=2', 'returnIdsOnly': 'true', 'f': 'json',
+                                           'geometry': {'some': 'shape'},
+                                           'geometryType': 'esriGeometryEnvelope',
+                                           'spatialRel': 'esriSpatialRelIntersects'
+                                           })
+        self.assertEqual(mock_post.call_count, 2)
+        mock_sleep.assert_called_once_with(40)
 
     @patch('osgeo.gdal.VectorTranslate')
     @patch.object(download, 'get_fields')
@@ -117,7 +119,8 @@ class DownloadTests(TestCase):
         get_ids_mock.assert_called_once_with(url, where, geom, 'polygon', )
         get_fields_mock.assert_called_once_with(url)
 
-    def test_retry_calls_num_times_calls_failure_callback(self):
+    @patch.object(download, 'sleep')
+    def test_retry_calls_num_times_calls_failure_callback(self, mock_sleep):
         i_failed = Mock(side_effect=Exception('retries exceeded'))
 
         @download.retry(2, i_failed)
@@ -125,12 +128,11 @@ class DownloadTests(TestCase):
             self.retry_count += 1
             raise Exception
 
-        try:
+        with self.assertRaisesRegex(Exception, 'Retries exceeded: retries exceeded'):
             decorate_me()
-        except Exception:
-            # should raise an exception after 2 tries, which calls the on_failure callback, which raises an exception
-            self.assertEqual(self.retry_count, 2)
-            self.assertEqual(i_failed.call_count, 1)
+        self.assertEqual(self.retry_count, 2)
+        i_failed.assert_called_once()
+        mock_sleep.assert_called_once_with(40)
 
     def test_fetch_failure(self):
         func = Mock()

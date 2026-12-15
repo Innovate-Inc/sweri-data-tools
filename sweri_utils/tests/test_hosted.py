@@ -1,7 +1,11 @@
+import json
+from arcgis.geometry import _types as geometry_types
+from celery.backends.cache import CacheBackend
 from unittest import TestCase
 from unittest.mock import patch
 from unittest.mock import MagicMock
 from sweri_utils import hosted
+from sweri_utils.tests.db_support import DbTestCase
 
 
 class HostedTests(TestCase):
@@ -116,14 +120,18 @@ class HostedTests(TestCase):
         with patch.object(task, 'replace', return_value='replacement') as mock_replace, \
                 patch.object(task, 's', side_effect=make_signature), \
                 patch.object(hosted, 'group', side_effect=lambda generator: list(generator)) as mock_group:
-            result = task.run(
-                'http://example.com/FeatureServer/0',
-                'public',
-                'treatments',
-                [1, 2, 3, 4],
-                True,
-                []
-            )
+            task.push_request(id='task-id', called_directly=False, is_eager=False)
+            try:
+                result = task.run(
+                    'http://example.com/FeatureServer/0',
+                    'public',
+                    'treatments',
+                    [1, 2, 3, 4],
+                    True,
+                    []
+                )
+            finally:
+                task.pop_request()
 
         self.assertEqual(result, 'replacement')
         self.assertEqual(signatures, [
@@ -132,6 +140,85 @@ class HostedTests(TestCase):
         ])
         mock_group.assert_called_once()
         mock_replace.assert_called_once()
+
+    def test_synchronous_upload_splits_failed_chunks_and_continues_after_single_failure(self):
+        engine = MagicMock()
+        hosted.global_engine = engine
+        attempted_chunks = []
+
+        def build_query(schema, table, object_ids):
+            attempted_chunks.append(object_ids)
+            if len(object_ids) > 1 or object_ids == [1]:
+                raise RuntimeError('query failed')
+            return 'SELECT test'
+
+        with (
+            patch.object(hosted, 'create_db_conn_from_envs'),
+            patch.object(hosted, 'get_sql_alchemy_engine_from_envs', return_value=engine),
+            patch.object(hosted, 'get_object_id_chunks', return_value=iter([[1, 2, 3, 4, 5]])),
+            patch.object(hosted, 'get_token', return_value='test-token'),
+            patch.object(hosted, 'build_postgis_chunk_query', side_effect=build_query),
+            patch.object(hosted, 'postgis_query_to_gdf'),
+            patch.object(hosted, 'gdf_to_features', return_value=[]),
+            patch.object(hosted, 'multipart_upload', return_value='upload-id') as upload,
+            patch.object(hosted.requests, 'post') as post,
+            patch.object(hosted.upload_chunk_to_feature_layer, 'replace') as replace,
+            patch.object(hosted, 'group') as group,
+            patch.object(hosted.logging, 'error') as log_error,
+        ):
+            post.return_value.request.body = b'{}'
+            post.return_value.json.return_value = {'addResults': []}
+            hosted.hosted_upload_from_postgres(
+                'http://example.com/FeatureServer/0',
+                'public', 'treatments', 100, 5, shape=False, drop_cols=[], sync=True
+            )
+
+        self.assertEqual(attempted_chunks, [
+            [1, 2, 3, 4, 5], [1, 2, 3], [1, 2], [1], [2], [3], [4, 5], [4], [5]
+        ])
+        self.assertEqual(upload.call_count, 4)
+        self.assertEqual(post.call_count, 4)
+        replace.assert_not_called()
+        group.assert_not_called()
+        log_error.assert_called_once()
+        self.assertIn('ids: [1]', log_error.call_args.args[0])
+
+    def test_eager_celery_task_replaces_failed_chunks(self):
+        engine = MagicMock()
+        hosted.global_engine = engine
+        attempted_chunks = []
+        app = hosted.upload_chunk_to_feature_layer.app
+        backend = CacheBackend(app=app, backend='memory')
+
+        def build_query(schema, table, object_ids):
+            attempted_chunks.append(object_ids)
+            if len(object_ids) > 1:
+                raise RuntimeError('query failed')
+            return 'SELECT test'
+
+        with (
+            patch.object(app, '_backend_cache', None),
+            patch.object(app._local, 'backend', backend, create=True),
+            patch.object(app, '_get_backend', side_effect=AssertionError('Unexpected external result backend')),
+            patch.object(hosted, 'get_sql_alchemy_engine_from_envs', return_value=engine),
+            patch.object(hosted, 'get_token', return_value='test-token'),
+            patch.object(hosted, 'build_postgis_chunk_query', side_effect=build_query),
+            patch.object(hosted, 'postgis_query_to_gdf'),
+            patch.object(hosted, 'gdf_to_features', return_value=[]),
+            patch.object(hosted, 'multipart_upload', return_value='upload-id') as upload,
+            patch.object(hosted.requests, 'post') as post,
+        ):
+            post.return_value.request.body = b'{}'
+            post.return_value.json.return_value = {'addResults': []}
+            result = hosted.upload_chunk_to_feature_layer.apply(
+                args=('http://example.com/FeatureServer/0', 'public', 'treatments', [1, 2, 3], True, []),
+                throw=True,
+            )
+            result.get()
+
+        self.assertEqual(attempted_chunks, [[1, 2, 3], [1, 2], [1], [2], [3]])
+        self.assertEqual(upload.call_count, 3)
+        self.assertEqual(post.call_count, 3)
 
     @patch.object(hosted, 'build_postgis_chunk_query', side_effect=RuntimeError('query failed'))
     @patch.object(hosted, 'get_token', return_value='test-token')
@@ -172,3 +259,62 @@ class HostedTests(TestCase):
 
         with self.assertRaises(ValueError):
             hosted.verify_feature_count(mock_conn, 'schema', 'table', mock_fl)
+
+class DbBackedHostedTests(DbTestCase):
+    @patch.object(hosted, 'get_token', return_value='test-token')
+    def test_upload_chunk_to_feature_layer_with_real_db(self, mock_token):
+        conn = self.test_database.connection
+        conn.execute(
+            """
+            INSERT INTO query_test.treatments (objectid, total_cost, acres, error, treatment_date, shape)
+            VALUES
+                (9, 0, 1, NULL, '2555-01-09 00:00:00', 'POLYGON ((-122.345 47.661, -122.335 47.661, -122.335 47.668, -122.345 47.668, -122.345 47.661))')
+            """
+        )
+
+        url = 'http://example.com/FeatureServer/0'
+        engine = hosted.get_sql_alchemy_engine_from_envs()
+        self.addCleanup(engine.dispose)
+        with (
+            patch.object(hosted, 'global_engine', engine),
+            # fake-arcpy is importable but does not implement ArcGIS geometry methods.
+            patch.object(geometry_types, 'HAS_ARCPY', False),
+            patch.object(hosted, 'gdf_to_features', wraps=hosted.gdf_to_features) as convert,
+            patch.object(hosted, 'multipart_upload', return_value='upload-id') as upload,
+            patch.object(hosted.requests, 'post') as post,
+        ):
+            post.return_value.request.body = b'{}'
+            post.return_value.json.return_value = {
+                'addResults': [{'objectId': 1, 'success': True}]
+            }
+            hosted.upload_chunk_to_feature_layer.run(
+                url,
+                'query_test',
+                'treatments',
+                [9],
+                True,
+                ['gdb_geomattr_data']
+            )
+
+        convert.assert_called_once()
+        self.assertTrue(convert.call_args.args[1])
+        upload.assert_called_once()
+        upload_url, payload, token = upload.call_args.args
+        self.assertEqual(upload_url, url)
+        self.assertEqual(token, 'test-token')
+        self.assertEqual(len(payload['adds']), 1)
+        self.assertEqual(payload['adds'][0]['attributes']['objectid'], 9)
+        self.assertEqual(payload['adds'][0]['attributes']['acres'], 1)
+        self.assertTrue(payload['adds'][0]['geometry']['rings'])
+        json.dumps(payload)
+        post.assert_called_once_with(
+            url + '/applyEdits',
+            data={
+                'editsUploadId': 'upload-id',
+                'editsUploadFormat': 'json',
+                'rollbackOnFailure': True,
+                'f': 'json',
+                'token': 'test-token',
+            },
+            params={'f': 'json', 'token': 'test-token'},
+        )
