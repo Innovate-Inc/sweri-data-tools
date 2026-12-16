@@ -230,6 +230,9 @@ COMMON_ATTRIBUTES_URL=https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_Activi
 EXCLUSION_IDS # IDs of problem polygons for exclusion from NFPORS
 INTERSECTION_SOURCES_URL # Feature service with write access for updating intersection sources and last run metrics
 INTERSECTION_SOURCES_VIEW_URL=https://gis.reshapewildfire.org/arcgis/rest/services/Hosted/Staging_Intersection_Sources_view/FeatureServer # readonly view with intersection sources
+WEBMAP_ITEM_ID # portal webmap item ID to monitor
+BOUNDARY_LAYER_GROUP # optional webmap group title, defaults to Administrative Boundaries
+CLOUDWATCH_LOG_URL # optional override for the CloudWatch link in Slack status messages
 
 AWS_DEFAULT_REGION # default AWS region for AWS services
 S3_BUCKET  # s3 bucket for treatment_index gdb upload
@@ -260,6 +263,10 @@ TREATMENT_INDEX_POINTS_DATA_ID_2
 TREATMENT_INDEX_POINTS_VIEW_ID
 DAILY_PROG_RUN_SYNC_HOSTED_UPLOAD # boolean for whether to upload daily progression output using celery group or synchronously
 ```
+
+Core processing checks the configured webmap's operational layers and URL-based intersection sources at the end of each run, including after processing failures. Boundary layers in the named group must reference portal items whose service URLs match the map. The monitor checks service metadata and layer queries, and verifies each URL source's `uid_fields` against its service fields; database-table sources are not checked. It reports warnings in the processing status and logs without changing map visibility or failing processing. This is a point-in-time check, not a measure of long-term stability. Set `PORTAL_API_KEY` if the webmap or its items require portal access. Service URLs must be accessible without that key.
+
+For `ENVIRONMENT=production`, `prod`, or `staging`, Slack status links to the corresponding `/data-processing` CloudWatch app stream in `AWS_DEFAULT_REGION` (default `us-west-2`). Set `CLOUDWATCH_LOG_URL` to override this link for other deployments.
 # TWIG Treatment Index Database Replica
 
 Download a replica:

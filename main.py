@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from intersections.sweri_intersections import run_intersections
 from sweri_utils.sql import connect_to_pg_db
 from sweri_utils.sweri_logging import ProcessingStatusLogger
+from sweri_utils.monitoring import monitor_services
 from treatment_index.sweri_treatment_index import run_treatment_index
 from daily_progression import run_daily_progressions
 
@@ -90,7 +91,8 @@ if __name__ == "__main__":
     status_logging = ProcessingStatusLogger('Core Data Processing', steps={
         'daily_progressions': 'Not Started',
         'treatment_index': 'Not Started',
-        'intersections': 'Not Started'
+        'intersections': 'Not Started',
+        'supporting_services': 'Not Started'
     })
 
     try:
@@ -147,9 +149,29 @@ if __name__ == "__main__":
         status_logging.update_step('intersections', 'Completed')
         logging.info(f'completed intersection processing, total runtime: {datetime.now() - script_start}')
 
-        status_logging.complete()
-
     except Exception as e:
         logging.error(f'ERROR - data processing failed: {e}')
-        status_logging.fail()
+        processing_failed = True
+    else:
+        processing_failed = False
+    finally:
+        status_logging.update_step('supporting_services', 'Running')
+        try:
+            issues = monitor_services(portal_url, os.getenv('WEBMAP_ITEM_ID'), intersection_src_view_url,
+                                      os.getenv('BOUNDARY_LAYER_GROUP', 'Administrative Boundaries'),
+                                      os.getenv('PORTAL_API_KEY'))
+            summary = '; '.join(issue.replace('|', '/').replace('\n', ' ') for issue in issues[:3])
+            status_logging.update_step('supporting_services',
+                                       f'{len(issues)} issue(s): {summary[:300]}; see logs'
+                                       if issues else 'All checks passed')
+        except Exception:
+            logging.exception('Supporting service monitoring failed')
+            status_logging.update_step('supporting_services', 'Monitoring failed; see logs')
+
+        if processing_failed:
+            status_logging.fail()
+        else:
+            status_logging.complete()
+
+    if processing_failed:
         sys.exit(1)
