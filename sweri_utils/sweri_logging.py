@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 import os
 import requests
 from datetime import datetime
+from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(format='%(asctime)s %(levelname)-8s %(message)s', encoding='utf-8',
@@ -128,6 +129,16 @@ class ProcessingStatusLogger:
         else:
             status_emoji = ":running:"
 
+        log_url = os.getenv('CLOUDWATCH_LOG_URL')
+        environment = self.environment.lower()
+        if not log_url and environment in ('production', 'prod', 'staging'):
+            group = 'prod' if environment in ('production', 'prod') else 'staging'
+            region = os.getenv('AWS_DEFAULT_REGION', 'us-west-2')
+            encoded_group = quote(quote(f'/data-processing/{group}', safe=''), safe='').replace('%', '$')
+            log_url = (f'https://{region}.console.aws.amazon.com/cloudwatch/home?region={region}'
+                       f'#logsV2:log-groups/log-group/{encoded_group}/log-events/app')
+        log_link = f'\n<{log_url}|CloudWatch logs>' if log_url else ''
+
         return [
             {
                 "type": "markdown",
@@ -138,6 +149,7 @@ class ProcessingStatusLogger:
                     f"| Started | {self.start.isoformat()} |\n"
                     f"{'\n'.join([f'| {step.replace('_', ' ').capitalize()} | {status} |' for step, status in self.steps.items()])}\n"
                     f"| Stopped | {self.stop.isoformat() if self.stop else ''} |"
+                    f"{log_link}"
                 )
             }
         ]
