@@ -69,7 +69,7 @@ def monitor_services(portal_url, webmap_id, sources_url, boundary_group='Adminis
         issue('Webmap monitoring is not configured (ESRI_PORTAL_URL and WEBMAP_ITEM_ID required)')
     else:
         portal = portal_url.rstrip('/') + '/sharing/rest/content/items/'
-        headers = {'X-Esri-Authorization': 'Bearer ' + portal_token} if portal_token else None
+        headers = {'Authorization': 'Bearer ' + portal_token} if portal_token else None
         try:
             if not re.fullmatch(r'[\w-]+', webmap_id):
                 raise ValueError('invalid webmap item ID')

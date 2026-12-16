@@ -59,6 +59,14 @@ class MonitoringTests(unittest.TestCase):
             issues = monitor_services(None, None, 'https://service.example/sources')
         self.assertEqual(len(issues), 2)
 
+    def test_missing_group_and_other_webmap_layer_unavailable(self):
+        self.responses[MAP]['operationalLayers'] = [
+            {'title': 'Other layer', 'url': 'https://service.example/other'}]
+        self.responses['https://service.example/other'] = requests.Timeout()
+        issues = self.run_monitor()
+        self.assertTrue(any('boundary group' in issue for issue in issues))
+        self.assertTrue(any('Other layer: service unavailable' in issue for issue in issues))
+
     def test_all_pages_and_db_sources(self):
         first = self.responses[SOURCES]
         first['exceededTransferLimit'] = True
@@ -82,6 +90,17 @@ class MonitoringTests(unittest.TestCase):
         self.assertEqual(get.call_args.kwargs['timeout'], 15)
         self.assertIsNone(get.call_args.kwargs['headers'])
         self.assertFalse(get.call_args.kwargs['allow_redirects'])
+
+    def test_portal_token_only_sent_to_portal(self):
+        with patch('sweri_utils.monitoring._json', side_effect=self.get_json) as get:
+            issues = monitor_services(PORTAL, 'map', 'https://service.example/sources',
+                                      portal_token='example-token')
+        self.assertEqual(issues, [])
+        for request in get.call_args_list:
+            if request.args[0] in (MAP, ITEM):
+                self.assertEqual(request.kwargs['headers'], {'Authorization': 'Bearer ' + 'example-token'})
+            else:
+                self.assertNotIn('headers', request.kwargs)
 
     def test_status_cloudwatch_link(self):
         with patch.dict(os.environ, {'ENVIRONMENT': 'production', 'AWS_DEFAULT_REGION': 'us-west-2'},
