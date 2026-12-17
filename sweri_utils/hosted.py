@@ -1,3 +1,5 @@
+import datetime
+
 import geopandas
 import json
 import math
@@ -41,8 +43,25 @@ def get_view_data_source_id(view):
 
 
 def gdf_to_features(df, has_shape=True):
-    # Convert DataFrame or GeoDataFrame to SEDF to featureset
+    # Use microsecond precision to avoid serialization issues.
+    for col in df.select_dtypes(include=["datetime", "datetimetz"]).columns:
+        df[col] = df[col].dt.as_unit("us")
+
     sdf = GeoAccessor.from_geodataframe(df) if has_shape else df
+    for col in sdf.select_dtypes(include=["object"]).columns:
+        non_null = sdf[col].dropna()
+        if not non_null.empty and non_null.map(lambda x: isinstance(x, datetime.date)).all():
+            first = non_null.iloc[0]
+            if (isinstance(first, datetime.datetime) and first.utcoffset() is not None
+                    and non_null.map(lambda x: isinstance(x, datetime.datetime)
+                                     and x.utcoffset() is not None
+                                     and x.tzinfo == first.tzinfo).all()):
+                dtype = pd.DatetimeTZDtype(unit="us", tz=first.tzinfo)
+            else:
+                dtype = "datetime64[us]"
+            sdf[col] = sdf[col].astype(dtype)
+
+    # Convert DataFrame or GeoDataFrame to SEDF to featureset
     features_to_add = sdf.spatial.to_featureset().features
 
     return features_to_add
@@ -120,7 +139,6 @@ def hosted_upload_and_swizzle(gis_url, gis_user, gis_password, view_id, source_f
     new_source_feature_layer = get_feature_layer_from_item(gis_url, gis_user, gis_password, new_data_source_id)
     new_source_feature_layer.manager.truncate()
     new_source_feature_layer_url = new_source_feature_layer.url
-    conn = create_db_conn_from_envs()
 
     hosted_upload_from_postgres(new_source_feature_layer_url, schema, table,
                                 max_points_before_single_geom_chunk, chunk_size, where='1=1', shape=shape,
@@ -131,6 +149,7 @@ def hosted_upload_and_swizzle(gis_url, gis_user, gis_password, view_id, source_f
     new_source_item = gis_con.content.get(new_data_source_id)
     token = gis_con.session.auth.token
 
+    conn = create_db_conn_from_envs()
     verify_feature_count(conn, schema, table, new_source_feature_layer)
 
     swizzle_service(gis_url, view_item.name, new_source_item.name, token)
@@ -246,9 +265,7 @@ def multipart_upload(url, data, token):
     return item_id
 
 
-@app.task()
-def upload_chunk_to_feature_layer(feature_layer_url, schema, table, object_ids, has_shape, drop_cols):
-
+def _upload_chunk_with_retry(task, synchronous, feature_layer_url, schema, table, object_ids, has_shape, drop_cols):
     global global_engine
     if global_engine is None:
         global_engine = get_sql_alchemy_engine_from_envs()
@@ -273,7 +290,7 @@ def upload_chunk_to_feature_layer(feature_layer_url, schema, table, object_ids, 
             data={
                 "editsUploadId": upload_id,
                 "editsUploadFormat": "json",
-                "rollbackOnFailure": False,
+                "rollbackOnFailure": True, #this is default but explicitly setting it for clarity b/c of retry setup
                 "f": "json",
                 "token": token
             },
@@ -287,8 +304,9 @@ def upload_chunk_to_feature_layer(feature_layer_url, schema, table, object_ids, 
         logging.info(f"{len(response.request.body):,}")
 
         if 'error' in response_data:
-            logging.error(f'error uploading chunk to feature layer: {response_data["error"]}, {schema}.{table}, ids: {object_ids}')
-            return
+            logging.error(
+                f'error uploading chunk to feature layer: {response_data["error"]}, {schema}.{table}, ids: {object_ids}')
+            raise Exception()
 
         for index, feature in enumerate(response_data['addResults']):
             if not feature.get("success", False):
@@ -296,4 +314,36 @@ def upload_chunk_to_feature_layer(feature_layer_url, schema, table, object_ids, 
 
 
     except Exception as e:
-        logging.error(f'error uploading chunk to feature layer: {e}, {schema}.{table}, ids: {object_ids}')
+        chunk_size = math.ceil(len(object_ids) / 2)
+        if len(object_ids) < 2:
+            logging.error(f'error uploading chunk to feature layer: {e}, {schema}.{table}, ids: {object_ids}')
+        else:
+            logging.info(f"Retrying upload with smaller chunks of size {chunk_size}")
+            chunks = [object_ids[index:index + chunk_size] for index in range(0, len(object_ids), chunk_size)]
+            if synchronous:
+                for chunk in chunks:
+                    _upload_chunk_with_retry(task, True, feature_layer_url, schema, table, chunk, has_shape, drop_cols)
+                return
+
+            return task.replace(group(
+                upload_chunk_to_feature_layer.s(
+                    feature_layer_url,
+                    schema,
+                    table,
+                    chunk,
+                    has_shape,
+                    drop_cols
+                )
+                for chunk in chunks
+            ))
+    finally:
+        if global_engine is not None:
+            global_engine.dispose()
+            global_engine = None
+
+
+@app.task(bind=True)
+def upload_chunk_to_feature_layer(self, feature_layer_url, schema, table, object_ids, has_shape, drop_cols):
+    return _upload_chunk_with_retry(
+        self, self.request.called_directly, feature_layer_url, schema, table, object_ids, has_shape, drop_cols
+    )
