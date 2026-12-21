@@ -12,7 +12,7 @@ from celery import group, chain
 from sweri_utils.sql import connect_to_pg_db, revert_multi_to_poly, makevalid_shapes, \
     extract_geometry_collections, remove_zero_area_polygons, remove_blank_strings, trim_whitespace, \
     update_fallon_category_lookup_new_values, update_twig_category_lookup_new_values, \
-    update_fund_source_lookup_new_values, update_common_attributes_lookup_new_values, pg_copy_to_csv
+    update_fund_source_lookup_new_values, update_common_attributes_lookup_new_values, pg_copy_to_csv, remove_repeated_points
 from sweri_utils.files import create_zip
 from sweri_utils.error_flagging import flag_duplicates, flag_high_cost, flag_uom_outliers, flag_duplicate_ids, flag_spatial_errors, flag_large_area
 from sweri_utils.sweri_logging import logging, log_this, post_message_to_slack
@@ -445,6 +445,7 @@ def run_treatment_index(conn, schema, table, ogr_db_conn_string, wkid, facts_haz
     simplify_large_polygons(conn, schema, table, max_poly_size_before_simplify, simplify_tol, fc_res)
     makevalid_shapes(conn, schema, table, 'shape', fc_res)
     extract_geometry_collections(conn, schema, table, fc_res)
+    remove_repeated_points(conn, schema, table)
     remove_zero_area_polygons(conn, schema, table)
     flag_duplicate_ids(conn, schema, table)
     flag_high_cost(conn, schema, table)
