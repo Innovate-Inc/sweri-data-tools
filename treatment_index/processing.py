@@ -407,12 +407,12 @@ def ifprs_treatment_date(conn, schema, treatment_index):
         ''')
         cursor.execute(f'''
             UPDATE {schema}.{treatment_index} t
-            SET treatment_date = i.originalinitiationdate
+            SET treatment_date = i.initiationdate
             FROM {schema}.ifprs i
             WHERE t.identifier_database = 'IFPRS'
             AND t.treatment_date is null
             AND t.unique_id = i.id::text
-            AND i.originalinitiationdate IS NOT NULL;
+            AND i.initiationdate IS NOT NULL;
         ''')
 
         cursor.execute(f'''
