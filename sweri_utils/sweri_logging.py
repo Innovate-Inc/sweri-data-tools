@@ -178,7 +178,11 @@ class ProcessingStatusLogger:
         self.stop = datetime.now()
         self.log_status()
 
-    def fail(self):
+    def fail(self, reason: str | None = None):
+        step_status = f'Failed ({reason})' if reason else 'Failed'
+        for step, status in self.steps.items():
+            if status == 'Running':
+                self.steps[step] = step_status
         self.status = 'Failed'
         self.stop = datetime.now()
         self.log_status()
