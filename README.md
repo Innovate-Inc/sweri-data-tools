@@ -33,6 +33,15 @@ multiple endpoints.
 
 The SWERI data tools scripts are:
 
+## main.py
+
+Runs daily progression, scheduled treatment indexing, and intersections. On
+SIGTERM or SIGINT, it logs the shutdown, marks any running step as failed with
+the signal name, and records the overall processing status as failed. Shutdown
+reporting is best effort: SIGKILL, a forced container shutdown, or termination
+before the status logger is initialized cannot be reported by the process.
+Allow enough container shutdown time for the configured status services to respond.
+
 ## treatment_index.py
 
 Queries source databases and crosswalks attributes from each source into a common schema. To run treatment_index.py,
