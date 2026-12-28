@@ -884,3 +884,28 @@ class SqlIntegrationTests(DbTestCase):
                 second_connection.execute("SELECT current_database()").fetchone(),
                 (self.test_database.settings["dbname"],),
             )
+
+    def test_remove_repeated_points(self):
+        conn = self.test_database.connection
+        conn.execute(
+            """
+            INSERT INTO query_test.treatments (objectid, shape)
+            VALUES (
+                1,
+                ST_GeomFromText(
+                    'POLYGON((0 0, 1 0, 2 0, 2 1, 2 1, 2 2, 0 2, 0 0))',
+                    4326
+                )
+            )
+            """
+        )
+
+        self.assertEqual(conn.execute(
+            "SELECT ST_NPoints(shape) FROM query_test.treatments WHERE objectid = 1"
+        ).fetchone(), (8,))
+
+        sql.remove_repeated_points(conn, "query_test", "treatments")
+
+        self.assertEqual(conn.execute(
+            "SELECT ST_NPoints(shape) FROM query_test.treatments WHERE objectid = 1"
+        ).fetchone(), (7,))
