@@ -1,5 +1,6 @@
 import logging
 import os
+import signal
 import sys
 from datetime import datetime
 
@@ -10,6 +11,24 @@ from sweri_utils.sql import connect_to_pg_db
 from sweri_utils.sweri_logging import ProcessingStatusLogger
 from treatment_index.sweri_treatment_index import run_treatment_index
 from daily_progression import run_daily_progressions
+
+
+def register_shutdown_handlers(status_logging):
+    def handle_shutdown(signum, frame):
+        signal_name = signal.Signals(signum).name
+        # Avoid interrupting status reporting with a second shutdown signal.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        logging.error('Data processing interrupted by %s; shutting down', signal_name)
+        try:
+            status_logging.fail(f'{signal_name} shutdown')
+        except Exception:
+            logging.exception('Failed to report processing shutdown')
+        sys.exit(128 + signum)
+
+    signal.signal(signal.SIGTERM, handle_shutdown)
+    signal.signal(signal.SIGINT, handle_shutdown)
+
 
 if __name__ == "__main__":
     logging.info('starting data processing')
@@ -87,6 +106,7 @@ if __name__ == "__main__":
         'treatment_index': 'Not Started',
         'intersections': 'Not Started'
     })
+    register_shutdown_handlers(status_logging)
 
     try:
         status_logging.update_step('daily_progressions', 'Running')
