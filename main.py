@@ -1,5 +1,6 @@
 import logging
 import os
+import signal
 import sys
 from datetime import datetime
 
@@ -11,6 +12,24 @@ from sweri_utils.sweri_logging import ProcessingStatusLogger
 from sweri_utils.monitoring import monitor_services
 from treatment_index.sweri_treatment_index import run_treatment_index
 from daily_progression import run_daily_progressions
+
+
+def register_shutdown_handlers(status_logging):
+    def handle_shutdown(signum, frame):
+        signal_name = signal.Signals(signum).name
+        # Avoid interrupting status reporting with a second shutdown signal.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        logging.error('Data processing interrupted by %s; shutting down', signal_name)
+        try:
+            status_logging.fail(f'{signal_name} shutdown')
+        except Exception:
+            logging.exception('Failed to report processing shutdown')
+        sys.exit(128 + signum)
+
+    signal.signal(signal.SIGTERM, handle_shutdown)
+    signal.signal(signal.SIGINT, handle_shutdown)
+
 
 if __name__ == "__main__":
     logging.info('starting data processing')
@@ -40,17 +59,12 @@ if __name__ == "__main__":
 
     treatment_index_view_id = os.getenv('TREATMENT_INDEX_VIEW_ID')
     treatment_index_data_ids = [os.getenv('TREATMENT_INDEX_DATA_ID_1'), os.getenv('TREATMENT_INDEX_DATA_ID_2')]
-    additional_polygon_view_ids = [os.getenv('TREATMENT_INDEX_AGENCY_VIEW_ID'),
-                                   os.getenv('TREATMENT_INDEX_CATEGORY_VIEW_ID'),
-                                   os.getenv('TREATMENT_INDEX_IDENTIFIER_DATABASE_VIEW_ID')]
+    additional_polygon_view_ids = os.getenv('TI_ADDITIONAL_POLYGON_VIEW_IDS', '').split(',')
 
     treatment_index_points_view_id = os.getenv('TREATMENT_INDEX_POINTS_VIEW_ID')
     treatment_index_points_data_ids = [os.getenv('TREATMENT_INDEX_POINTS_DATA_ID_1'),
                                        os.getenv('TREATMENT_INDEX_POINTS_DATA_ID_2')]
-    additional_point_view_ids = [os.getenv('TREATMENT_INDEX_AGENCY_POINTS_VIEW_ID'),
-                                 os.getenv('TREATMENT_INDEX_CATEGORY_POINTS_VIEW_ID'),
-                                 os.getenv('TREATMENT_INDEX_IDENTIFIER_DATABASE_POINTS_VIEW_ID')]
-
+    additional_point_view_ids = os.getenv('TI_ADDITIONAL_POINT_VIEW_IDS', '').split(',')
 
     include_state_data = os.getenv('STATE_DATA_INCLUSION_FLAG')
 
@@ -94,6 +108,7 @@ if __name__ == "__main__":
         'intersections': 'Not Started',
         'supporting_services': 'Not Started'
     })
+    register_shutdown_handlers(status_logging)
 
     try:
         status_logging.update_step('daily_progressions', 'Running')
