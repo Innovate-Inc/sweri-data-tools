@@ -134,6 +134,7 @@ class ShutdownTests(unittest.TestCase):
         self.assertEqual(events[-1][2], {
             'daily_progressions': 'Completed',
             'treatment_index': 'Not Started',
+            'supporting_services': 'Not Started',
             'intersections': 'Not Started',
         })
 

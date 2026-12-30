@@ -110,6 +110,7 @@ if __name__ == "__main__":
     })
     register_shutdown_handlers(status_logging)
 
+    processing_failed = False
     try:
         status_logging.update_step('daily_progressions', 'Running')
         daily_progressions_pg_conn = connect_to_pg_db(os.getenv('DB_HOST'),
@@ -125,6 +126,7 @@ if __name__ == "__main__":
     except Exception as e:
         logging.error(f'ERROR - daily progression data processing failed: {e}')
         status_logging.update_step('daily_progressions', 'Failed')
+        processing_failed = True
     try:
         # Get current day and env run day for treatment index
         ti_run_day = os.getenv('TI_RUN_DAY')
@@ -167,8 +169,6 @@ if __name__ == "__main__":
     except Exception as e:
         logging.error(f'ERROR - data processing failed: {e}')
         processing_failed = True
-    else:
-        processing_failed = False
     finally:
         status_logging.update_step('supporting_services', 'Running')
         try:
