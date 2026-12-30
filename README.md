@@ -312,6 +312,9 @@ EXCLUSION_IDS # IDs of problem polygons for exclusion from NFPORS
 INTERSECTION_SOURCES_URL # Feature service with write access for updating intersection sources and last run metrics
 INTERSECTION_SOURCES_VIEW_URL=https://gis.reshapewildfire.org/arcgis/rest/services/Hosted/Staging_Intersection_Sources_view/FeatureServer # readonly view with intersection sources
 STATE_DATA_SERVICE_URL=https://services.arcgis.com/4fG3YBzBoefRGq66/ArcGIS/rest/services/NASF_National_Fuels_Treatments_for_External_Use/FeatureServer/0
+WEBMAP_ITEM_ID # portal webmap item ID to monitor
+BOUNDARY_LAYER_GROUP # optional webmap group title, defaults to Administrative Boundaries
+CLOUDWATCH_LOG_URL # optional override for the CloudWatch link in Slack status messages
 
 AWS_DEFAULT_REGION # default AWS region for AWS services
 S3_BUCKET  # s3 bucket for treatment_index gdb upload
@@ -345,6 +348,9 @@ DAILY_PROG_RUN_SYNC_HOSTED_UPLOAD # boolean for whether to upload daily progress
 Failed hosted-upload chunks are split into smaller chunks in both modes.
 Synchronous uploads retry inline; Celery uploads replace the failed task with a
 group of smaller tasks. A failed single-feature upload is logged and not retried.
+
+Core processing checks the configured webmap's operational layers and URL-based intersection sources at the end of each run, including after processing failures. Boundary layers in the named group must reference portal items whose service URLs match the map. The monitor checks service metadata and layer queries, and verifies each URL source's `uid_fields` against its service fields; database-table sources are not checked. It reports warnings in the processing status and logs without changing map visibility or failing processing. This is a point-in-time check, not a measure of long-term stability. Set `PORTAL_API_KEY` if the webmap or its items require portal access. Service URLs must be accessible without that key.
+
 # TWIG Treatment Index Database Replica
 
 Download a replica:

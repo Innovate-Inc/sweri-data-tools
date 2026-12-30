@@ -134,6 +134,7 @@ class ShutdownTests(unittest.TestCase):
         self.assertEqual(events[-1][2], {
             'daily_progressions': 'Completed',
             'treatment_index': 'Not Started',
+            'supporting_services': 'Not Started',
             'intersections': 'Not Started',
         })
 
@@ -147,16 +148,18 @@ class ShutdownTests(unittest.TestCase):
                 process = self.start_child(stage)
                 stdout, stderr = process.communicate(timeout=10)
                 events = [json.loads(line) for line in stdout.splitlines()]
-                if stage == 'treatment_error':
+                if stage in ('daily_error', 'treatment_error'):
                     self.assertEqual(process.returncode, 1, stderr)
                     self.assertEqual(events[-1][0:2], ['status', 'Failed'])
-                    self.assertEqual(events[-1][2]['treatment_index'], 'Failed')
-                    self.assertEqual(events[-1][2]['intersections'], 'Not Started')
+                    if stage == 'daily_error':
+                        self.assertEqual(events[-1][2]['daily_progressions'], 'Failed')
+                        self.assertEqual(events[-1][2]['intersections'], 'Completed')
+                    else:
+                        self.assertEqual(events[-1][2]['treatment_index'], 'Failed')
+                        self.assertEqual(events[-1][2]['intersections'], 'Not Started')
                     continue
                 self.assertEqual(process.returncode, 0, stderr)
                 self.assertEqual(events[-1][0:2], ['status', 'Completed'])
-                if stage == 'daily_error':
-                    self.assertEqual(events[-1][2]['daily_progressions'], 'Failed')
                 if stage == 'skipped':
                     self.assertEqual(events[-1][2]['treatment_index'], 'Skipped')
                 self.assertEqual(events[-1][2]['intersections'], 'Completed')
