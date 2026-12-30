@@ -14,7 +14,7 @@ services:
         condition: service_healthy
       flower:
         condition: service_healthy
-    command: sh -c "python main.py"
+    command: ["python", "main.py"]
   rabbit:
     image: rabbitmq:4.0.1-management
     ports:
