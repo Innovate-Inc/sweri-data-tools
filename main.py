@@ -170,23 +170,24 @@ if __name__ == "__main__":
         logging.error(f'ERROR - data processing failed: {e}')
         processing_failed = True
     finally:
-        status_logging.update_step('supporting_services', 'Running')
-        try:
-            issues = monitor_services(portal_url, os.getenv('WEBMAP_ITEM_ID'), intersection_src_view_url,
-                                      os.getenv('BOUNDARY_LAYER_GROUP', 'Administrative Boundaries'),
-                                      os.getenv('PORTAL_API_KEY'))
-            summary = '; '.join(issue.replace('|', '/').replace('\n', ' ') for issue in issues[:3])
-            status_logging.update_step('supporting_services',
-                                       f'{len(issues)} issue(s): {summary[:300]}; see logs'
-                                       if issues else 'All checks passed')
-        except Exception:
-            logging.exception('Supporting service monitoring failed')
-            status_logging.update_step('supporting_services', 'Monitoring failed; see logs')
+        if status_logging.status != 'Failed':
+            status_logging.update_step('supporting_services', 'Running')
+            try:
+                issues = monitor_services(portal_url, os.getenv('WEBMAP_ITEM_ID'), intersection_src_view_url,
+                                          os.getenv('BOUNDARY_LAYER_GROUP', 'Administrative Boundaries'),
+                                          os.getenv('PORTAL_API_KEY'))
+                summary = '; '.join(issue.replace('|', '/').replace('\n', ' ') for issue in issues[:3])
+                status_logging.update_step('supporting_services',
+                                           f'{len(issues)} issue(s): {summary[:300]}; see logs'
+                                           if issues else 'All checks passed')
+            except Exception:
+                logging.exception('Supporting service monitoring failed')
+                status_logging.update_step('supporting_services', 'Monitoring failed; see logs')
 
-        if processing_failed:
-            status_logging.fail()
-        else:
-            status_logging.complete()
+            if processing_failed:
+                status_logging.fail()
+            else:
+                status_logging.complete()
 
     if processing_failed:
         sys.exit(1)
