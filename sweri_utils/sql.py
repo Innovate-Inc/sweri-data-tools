@@ -486,6 +486,21 @@ def extract_geometry_collections(conn, schema, table,  resolution=0.000000001):
 
         ''')
 
+def remove_repeated_points(conn, schema, table, tolerance = 0.0000001):
+    """
+        Repeated points are not caught by PostGIS validity checks but are
+        rejected when trying to upload to ESRI feature classes.
+        This function removes repeated points from geometries.
+    """
+    cursor = conn.cursor()
+    with conn.transaction():
+        cursor.execute(f'''
+        
+            UPDATE {schema}.{table}
+            SET shape = ST_RemoveRepeatedPoints(shape, {tolerance});
+    
+        ''')
+
 @log_this
 def remove_blank_strings(conn, schema, treatment_index, fields_for_removal):
     cursor = conn.cursor()
